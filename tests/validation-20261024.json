@@ -1,0 +1,101 @@
+{
+  "Date": "2026-10-24",
+  "PowerShell": "Windows PowerShell 5.1",
+  "DpiCaptures": [
+    100,
+    125,
+    150,
+    200
+  ],
+  "FunctionalTests": [
+    "Compile",
+    "Capture",
+    "PreviewIsolation",
+    "Fallback",
+    "Lifecycle",
+    "VideoLoop",
+    "ContinuousSpinner with reduced UI motion",
+    "Simulate-LauncherFlows",
+    "Test-InstallModes source/copy/SkipPlugin"
+  ],
+  "Performance": {
+    "Case": "video",
+    "ExitCode": 0,
+    "ActualProcessToVisibleMs": 1440.4682,
+    "SteadyCPUPercent": 4.3681621253041,
+    "SteadySampleSeconds": 20.925562600000003,
+    "PeakWorkingSetMiB": 316.3515625,
+    "PeakPrivateMiB": 296.66796875,
+    "FullLifecycleCPUSeconds": 10.859375,
+    "LifecycleSeconds": 26.921762599999997,
+    "Events": {
+      "Case": "video",
+      "ShowCallAtProcessMs": 1062.3046000000002,
+      "ShowToVisibleMs": 436.2618,
+      "ProcessToVisibleEstimateMs": 1498.5664000000002,
+      "MediaOpenFromShowMs": 870.8024,
+      "FirstFrameEstimateFromShowMs": 896.7345,
+      "ProcessToFirstFrameEstimateMs": 1959.0391000000002,
+      "ReducedMotion": false,
+      "Playback": {
+        "MediaOpenCount": 1,
+        "LoopCount": 1,
+        "MediaFailed": false,
+        "IsFallback": false,
+        "CurrentPositionSeconds": 4.6184864999999995,
+        "IsRunning": true
+      },
+      "StageConsistency": true
+    }
+  },
+  "ContinuousSpinner": {
+    "Pass": true,
+    "SystemClientAreaAnimation": true,
+    "ReducedUiMotion": true,
+    "GradientStops": 3,
+    "MediaLoops": 2,
+    "SpinnerPhaseAtVideoLoops": [
+      {
+        "Loop": 1,
+        "BeforeAngle": 39.99999,
+        "AfterAngle": 69.99999,
+        "PhaseErrorDegrees": 1.4424899999997365
+      },
+      {
+        "Loop": 2,
+        "BeforeAngle": 300,
+        "AfterAngle": 319.99998,
+        "PhaseErrorDegrees": -7.396529999998393
+      }
+    ],
+    "InitialAngleSamples": [
+      99.99999,
+      139.99998,
+      159.99999,
+      189.99999000000003,
+      219.99999,
+      249.99999,
+      270,
+      300,
+      330,
+      0
+    ]
+  },
+  "Asset": {
+    "Width": 1280,
+    "Height": 720,
+    "Fps": 30,
+    "DurationSeconds": 20,
+    "Frames": 600,
+    "Audio": false,
+    "VideoBytes": 10230644,
+    "PosterBytes": 765082,
+    "VideoSha256": "EF29631B574533447C46E6C2457BAEF890DF491DA77868646872540911D1AD2C"
+  },
+  "Limitations": [
+    "Steady CPU exceeds the earlier 1.5 percent target.",
+    "Window visibility exceeds the earlier 300ms target.",
+    "First frame timing is estimated from media position; not an optical measurement."
+  ],
+  "Cleanup": "Obsolete render outputs, drafts, captures and caches moved to Recycle Bin; original videos, green source, active assets, configuration and runtime state preserved."
+}

@@ -55,10 +55,9 @@ if (-not $SkipLauncher) {
     if (-not $UseSource -and ($dest.TrimEnd('\') + '\').StartsWith($full, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "WorkDir '$WorkDir' contains the launcher folder '$dest'. Pick another WorkDir."
     }
-    if ($UseSource) {
-        foreach ($asset in @('start-dsh.vbs', 'start-dsh.ps1', 'stop-dsh.ps1', 'deepseek-logo.png', 'whale-maid-static.png', 'deepseek-harness.ico')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $dest $asset) -PathType Leaf)) { throw "Source launcher asset missing: $asset" }
-        }
+    $sourceLauncher = Join-Path $repo 'launcher'
+    foreach ($asset in @('start-dsh.vbs', 'start-dsh.ps1', 'Initialize-UiRuntime.ps1', 'DshNative.cs', 'DshVideoProgress.cs', 'stop-dsh.ps1', 'deepseek-logo.png', 'whale-maid-static.png', 'dsh-startup-loop.mp4', 'dsh-startup-poster.png', 'deepseek-harness.ico')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceLauncher $asset) -PathType Leaf)) { throw "Source launcher asset missing: $asset" }
     }
     if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
     if (-not (Test-Path -LiteralPath $dest)) { New-Item -ItemType Directory -Path $dest -Force | Out-Null }

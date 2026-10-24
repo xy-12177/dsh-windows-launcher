@@ -2,3 +2,7 @@
 dsh-launcher.json
 node_modules/
 *.tgz
+output/
+.ui-cache/
+__pycache__/
+*.pyc

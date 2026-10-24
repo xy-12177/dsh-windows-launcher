@@ -61,6 +61,9 @@ try {
     $cfg = Get-Content -LiteralPath (Join-Path $installed 'dsh-launcher.json') -Raw | ConvertFrom-Json
     if ($cfg.port -ne 4901 -or $cfg.workDir -ne $work -or $cfg.appWindow) { throw 'Copy installation settings changed.' }
     if (-not (Test-Path -LiteralPath (Join-Path $installed 'start-dsh.ps1'))) { throw 'Copy installation omitted its scripts.' }
+    foreach ($asset in @('Initialize-UiRuntime.ps1','DshNative.cs','DshVideoProgress.cs','dsh-startup-loop.mp4','dsh-startup-poster.png','whale-maid-static.png')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $installed $asset) -PathType Leaf)) { throw "Copy installation omitted a required asset: $asset" }
+    }
     if ($script:link.Arguments -ne ('"' + (Join-Path $installed 'start-dsh.vbs') + '"')) { throw 'Copy shortcut points at the source.' }
     if ($script:saved -ne 4) { throw 'Unexpected shortcut save count.' }
     Write-Output 'PASS: legacy copy installation still copies the launcher and uses its own config.'
