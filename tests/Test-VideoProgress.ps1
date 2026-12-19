@@ -19,20 +19,66 @@ if($Win10Fallback){$env:DSH_LAUNCHER_TEST_WIN10='1'}
 . (Join-Path $assetDir 'Initialize-UiRuntime.ps1')
 Initialize-DshNative
 Initialize-DshWindow
-Add-Type -AssemblyName System.Drawing
+if ($Mode -in @('Capture','VideoLoop')) {
+    $references = @([Windows.Window].Assembly.Location,[Windows.Media.MediaPlayer].Assembly.Location,
+        [Windows.Threading.Dispatcher].Assembly.Location,[System.Xaml.XamlReader].Assembly.Location,'System.dll')
+    Add-Type -ReferencedAssemblies $references -TypeDefinition @"
+using System;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+public static class SceneProbe {
+    public static void Check(Type api, string stage, int percent, string output) {
+        const BindingFlags internalField = BindingFlags.Instance | BindingFlags.NonPublic;
+        object session = api.GetField("current", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Window window = (Window)session.GetType().GetField("window", internalField).GetValue(session);
+        window.Dispatcher.Invoke(new Action(delegate {
+            window.UpdateLayout();
+            Type type = window.GetType();
+            Border fill = (Border)type.GetField("fill", internalField).GetValue(window);
+            TextBlock label = (TextBlock)type.GetField("stageText", internalField).GetValue(window);
+            TextBlock number = (TextBlock)type.GetField("percentText", internalField).GetValue(window);
+            double width = ((FrameworkElement)fill.Parent).ActualWidth;
+            if (width <= 0 || Math.Abs(fill.ActualWidth - width * percent / 100.0) > 1.1 ||
+                label.Text != stage || number.Text != percent + "%" || label.ActualWidth < 250)
+                throw new InvalidOperationException("Stage and progress overlay do not match the launcher.");
+            if (String.IsNullOrEmpty(output)) {
+                TextBlock elapsed = (TextBlock)type.GetField("elapsedText", internalField).GetValue(window);
+                if (!elapsed.IsVisible || String.IsNullOrWhiteSpace(elapsed.Text))
+                    throw new InvalidOperationException("Elapsed time disappeared after a video loop.");
+                return;
+            }
+            // Render only our own WPF tree. MediaElement can be black in software
+            // captures, so use the matching poster for a deterministic first frame.
+            FrameworkElement view = (FrameworkElement)window.Content;
+            MediaElement movie = (MediaElement)type.GetField("media", internalField).GetValue(window);
+            if (movie != null) movie.Visibility = Visibility.Hidden;
+            window.UpdateLayout();
+            Matrix dpi = PresentationSource.FromVisual(view).CompositionTarget.TransformToDevice;
+            RenderTargetBitmap frame = new RenderTargetBitmap(
+                (int)Math.Round(view.ActualWidth * dpi.M11), (int)Math.Round(view.ActualHeight * dpi.M22),
+                96 * dpi.M11, 96 * dpi.M22, PixelFormats.Pbgra32);
+            frame.Render(view);
+            PngBitmapEncoder png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(frame));
+            using (Stream stream = File.Create(output)) png.Save(stream);
+        }));
+    }
+}
+"@
+}
 Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 public static class VideoTestNative {
- public struct Rect { public int Left, Top, Right, Bottom; }
  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
- [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
- [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
- [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
- [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int cx,int cy,uint flags);
  [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc,IntPtr arg);
  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
@@ -71,24 +117,6 @@ function Assert-Visible {
 }
 function Assert-Closed([IntPtr]$Handle) {
     Wait-Until { -not [VideoTestNative]::IsWindow($Handle) -and -not [DshProgress]::IsRunning } -Label 'window cleanup'
-}
-function Save-Capture([string]$Name) {
-    $handle=[DshProgress]::WindowHandle
-    [void][VideoTestNative]::SetProcessDPIAware()
-    [void][VideoTestNative]::SetForegroundWindow($handle)
-    [void][VideoTestNative]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0013)
-    Start-Sleep -Milliseconds 350
-    $rect=New-Object VideoTestNative+Rect
-    if(-not [VideoTestNative]::GetWindowRect($handle,[ref]$rect)){throw 'Cannot obtain live window bounds.'}
-    $bitmap=[Drawing.Bitmap]::new(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top))
-    $graphics=[Drawing.Graphics]::FromImage($bitmap)
-    try {
-        $graphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$bitmap.Size)
-        $bitmap.Save((Join-Path $OutputDir $Name),[Drawing.Imaging.ImageFormat]::Png)
-    } finally {
-        $graphics.Dispose();$bitmap.Dispose()
-        [void][VideoTestNative]::SetWindowPos($handle,[IntPtr](-2),0,0,0,0,0x0013)
-    }
 }
 function Get-RunSnapshot {
     $dir=Join-Path $assetDir '.run'
@@ -159,11 +187,15 @@ try {
         Start-Sleep -Milliseconds 250
         $name=if($Scale){'validation-video-preview-'+$Scale+'.png'}else{'validation-video-preview.png'}
         if($Win10Fallback){$name='validation-video-preview-win10.png'}
-        Save-Capture $name
+        [SceneProbe]::Check([DshProgress],'正在等待服务就绪…',45,[IO.Path]::GetFullPath((Join-Path $OutputDir $name)))
     } elseif($Mode -eq 'VideoLoop'){
         Wait-Until {[DshProgress]::LoopCount -ge 2} -Seconds ([Math]::Max(36,$DurationSeconds)) -Label 'two real MediaEnded loops'
+        [SceneProbe]::Check([DshProgress],'正在等待服务就绪…',45,$null)
         [DshProgress]::SetStage(90,'正在打开浏览器…')
-        Wait-Until {[DshProgress]::CurrentPositionSeconds -gt 0.5} -Label 'playback after second loop'
+        Start-Sleep -Milliseconds 350
+        [SceneProbe]::Check([DshProgress],'正在打开浏览器…',90,$null)
+        Wait-Until { [DshProgress]::CurrentPositionSeconds -gt 0.5 -and [DshProgress]::CurrentPositionSeconds -lt 4 } -Label 'playback after second loop'
+        if ([DshProgress]::MediaFailed -or [DshProgress]::IsFallback) {throw 'Playback stopped during a loop.'}
         Assert-Visible
         $snapshot=[DshProgress]::Snapshot()
         $snapshot|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OutputDir 'video-loop-result.json') -Encoding UTF8

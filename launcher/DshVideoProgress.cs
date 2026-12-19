@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Globalization;
@@ -432,7 +432,8 @@ internal sealed class DshVideoWindow : Window
     private bool opened, released, firstFrame;
     private int lastElapsedSecond = -1;
     private readonly TranslateTransform stageOffset = new TranslateTransform();
-    private readonly RotateTransform loadingRotation = new RotateTransform(0,6,6);
+    private const double SceneWidth = 760, SceneHeight = 464, Inset = 42;
+    private const double TrackWidth = SceneWidth - 2 * Inset;
 
     private static Color ColorOf(string value) { return (Color)ColorConverter.ConvertFromString(value); }
     private static SolidColorBrush Ink(string value) { SolidColorBrush b = new SolidColorBrush(ColorOf(value)); b.Freeze(); return b; }
@@ -466,10 +467,10 @@ internal sealed class DshVideoWindow : Window
             && requested >= 1 && requested <= 2)
             scale = requested / DshDpi.NativeScale();
         Rect work = SystemParameters.WorkArea;
-        scale = Math.Min(scale, Math.Min((work.Width - 32) / 760.0, (work.Height - 32) / 479.0));
+        scale = Math.Min(scale, Math.Min((work.Width - 32) / SceneWidth, (work.Height - 32) / SceneHeight));
         scale = Math.Max(.35, scale);
         DshProgress.LayoutScale = scale;
-        Width = 760 * scale; Height = 479 * scale;
+        Width = SceneWidth * scale; Height = SceneHeight * scale;
         Left = work.Left + (work.Width - Width) / 2; Top = work.Top + (work.Height - Height) / 2;
         WindowChrome.SetWindowChrome(this, new WindowChrome {
             CaptionHeight = 0, ResizeBorderThickness = new Thickness(0),
@@ -483,105 +484,57 @@ internal sealed class DshVideoWindow : Window
                 DwmSetWindowAttribute(h,34,ref borderColor,4); } catch { }
         };
         Viewbox view = new Viewbox { Stretch = Stretch.Fill };
-        Grid scene = new Grid { Width = 760, Height = 479, ClipToBounds = true };
-        scene.Background = new LinearGradientBrush(ColorOf("#0A0F1E"), ColorOf("#121C33"), new Point(0,0), new Point(1,1));
-        scene.RowDefinitions.Add(new RowDefinition { Height = new GridLength(427.5) });
-        scene.RowDefinitions.Add(new RowDefinition { Height = new GridLength(51.5) });
-        Grid visual = new Grid { ClipToBounds = true };
+        // The poster and silent movie use the same 1520 x 928 composition.
+        // Only the launcher knows the real stage, elapsed time and percentage.
+        Grid scene = new Grid { Width = SceneWidth, Height = SceneHeight, ClipToBounds = true };
+        scene.Background = new LinearGradientBrush(ColorOf("#193957"), ColorOf("#052343"), 90);
         poster = new Image { Stretch = Stretch.UniformToFill, Source = LoadImage(posterPath) };
-        if (poster.Source != null) visual.Children.Add(poster);
+        if (poster.Source != null) scene.Children.Add(poster);
         else {
-            Image portrait = new Image { Source = LoadImage(Path.Combine(Path.GetDirectoryName(posterPath) ?? "", "whale-maid-static.png")),
-                Height = 214, Width = 190, HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,49,0), Stretch = Stretch.Uniform };
-            visual.Children.Add(portrait);
+            scene.Children.Add(new Image {
+                Source = LoadImage(Path.Combine(Path.GetDirectoryName(posterPath) ?? "", "whale-maid-static.png")),
+                Height = 240, Width = 220, HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,54,0), Stretch = Stretch.Uniform });
+            scene.Children.Add(new TextBlock {
+                Text = title, FontFamily = Font(false), FontSize = 34, FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(Inset,0,0,0) });
         }
-        // This movie is the selected startup presentation. Windows' UI
-        // animation preference governs our transitions, not movie playback.
         if (!staticPreview) {
             media = new MediaElement { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
                 Stretch = Stretch.UniformToFill, IsMuted = true, Volume = 0, Opacity = 0, IsHitTestVisible = false };
             media.MediaOpened += OnOpened; media.MediaEnded += OnEnded; media.MediaFailed += OnFailed;
-            visual.Children.Add(media);
+            scene.Children.Add(media);
         }
-        // Native overlays stay sharp at high DPI and never restart on MediaEnded.
-        Canvas overlays = new Canvas { IsHitTestVisible = false };
-        LinearGradientBrush wordmarkInk = new LinearGradientBrush {
-            StartPoint = new Point(0,0), EndPoint = new Point(1,.35) };
-        wordmarkInk.GradientStops.Add(new GradientStop(ColorOf("#99C3FF"),0));
-        wordmarkInk.GradientStops.Add(new GradientStop(ColorOf("#B8B5FF"),.55));
-        wordmarkInk.GradientStops.Add(new GradientStop(ColorOf("#D9B8FF"),1));
-        wordmarkInk.Freeze();
-        Viewbox wordmark = new Viewbox { Width = 320, Height = 45, Stretch = Stretch.Uniform,
-            StretchDirection = StretchDirection.DownOnly, Child = new TextBlock {
-                Text = "DeepSeek Harness", FontFamily = new FontFamily("Segoe Script, Segoe UI"),
-                FontSize = 32, FontWeight = FontWeights.Bold, Foreground = wordmarkInk } };
-        Canvas.SetLeft(wordmark,123.5); Canvas.SetTop(wordmark,49);
-        overlays.Children.Add(wordmark);
-        Geometry arc = Geometry.Parse("M 6,1 A 5,5 0 1 1 1,6"); arc.Freeze();
-        foreach (double y in new double[] { 425,465,505,545 }) {
-            Grid spinner = new Grid { Width = 12, Height = 12 };
-            spinner.Children.Add(new System.Windows.Shapes.Ellipse { Width = 10, Height = 10,
-                Stroke = Ink("#526580"), StrokeThickness = 1.1, Opacity = .45 });
-            spinner.Children.Add(new System.Windows.Shapes.Path { Data = arc, Stroke = Ink("#9EC8FF"),
-                StrokeThickness = 1.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                RenderTransform = loadingRotation });
-            Canvas.SetLeft(spinner,744 * 760.0 / 1280 - 6);
-            Canvas.SetTop(spinner,y * 427.5 / 720 - 6);
-            overlays.Children.Add(spinner);
-        }
-        if (!staticPreview) {
-            DoubleAnimation spin = new DoubleAnimation(0,360,TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever };
-            Timeline.SetDesiredFrameRate(spin,30);
-            loadingRotation.BeginAnimation(RotateTransform.AngleProperty,spin);
-        }
-        visual.Children.Add(overlays);
-        scene.Children.Add(visual);
 
-        // The selected movie contains its own brand scene. Keep actual service
-        // status in the native footer without drawing over the movie.
-        stageText = new TextBlock { Text = initialStage, FontFamily = Font(true), FontSize = 13,
-            FontWeight = FontWeights.Normal, Foreground = Ink("#F4F7FF"), TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = stageOffset, Margin = new Thickness(0,0,16,0) };
+        Grid status = new Grid { Margin = new Thickness(Inset,0,Inset,20),
+            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+        status.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        status.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3) });
+        status.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1,GridUnitType.Star) });
+        status.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        status.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        stageText = new TextBlock { Text = initialStage, FontFamily = Font(true), FontSize = 15,
+            Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, RenderTransform = stageOffset,
+            Margin = new Thickness(0,0,16,8) };
+        elapsedText = new TextBlock { FontFamily = Font(false), FontSize = 13, Foreground = Ink("#E2F4FF"),
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, Margin = new Thickness(0,0,16,8) };
+        percentText = new TextBlock { Text = "0%", FontFamily = Font(false), FontSize = 16,
+            FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0,0,0,8) };
+        Grid.SetColumn(elapsedText,1); Grid.SetColumn(percentText,2);
+        status.Children.Add(stageText); status.Children.Add(elapsedText); status.Children.Add(percentText);
 
-        Border footerSurface = new Border { Background = new LinearGradientBrush(ColorOf("#0E1629"),ColorOf("#121C33"),0) };
-        Grid.SetRow(footerSurface,1); scene.Children.Add(footerSurface);
-        Grid footer = new Grid { Margin = new Thickness(46,11,46,13) };
-        footer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(3) });
-        footer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1,GridUnitType.Star) });
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid track = new Grid { Height = 3, ClipToBounds = true, Background = new SolidColorBrush(Color.FromArgb(35,143,162,196)) };
-        LinearGradientBrush progressInk = new LinearGradientBrush {
-            StartPoint = new Point(0,0), EndPoint = new Point(1,0) };
-        progressInk.GradientStops.Add(new GradientStop(ColorOf("#4D6BFE"),0));
-        progressInk.GradientStops.Add(new GradientStop(ColorOf("#8B73F6"),.55));
-        progressInk.GradientStops.Add(new GradientStop(ColorOf("#C29BFF"),1));
-        progressInk.Freeze();
+        Grid track = new Grid { ClipToBounds = true };
+        track.Children.Add(new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = Ink("#87DBF0FF") });
         fill = new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 0, Height = 3,
-            CornerRadius = new CornerRadius(1.5), Background = progressInk };
-        track.Children.Add(fill); Grid.SetColumnSpan(track,2); footer.Children.Add(track);
-        if (!reduced && !staticPreview) {
-            System.Windows.Shapes.Rectangle sweep = new System.Windows.Shapes.Rectangle { Width = 72, Height = 3,
-                Fill = new LinearGradientBrush(Color.FromArgb(0,244,247,255),Color.FromArgb(65,244,247,255),0), Opacity = .7 };
-            TranslateTransform movement = new TranslateTransform(-80,0); sweep.RenderTransform = movement;
-            fill.Child = new Grid { ClipToBounds = true }; ((Grid)fill.Child).Children.Add(sweep);
-            DoubleAnimation shimmer = new DoubleAnimation(-80,668,TimeSpan.FromSeconds(1.8)) { RepeatBehavior = RepeatBehavior.Forever };
-            Timeline.SetDesiredFrameRate(shimmer,30);
-            movement.BeginAnimation(TranslateTransform.XProperty,shimmer);
-        }
-        elapsedText = new TextBlock { FontFamily = Font(false), FontSize = 12, Foreground = Ink("#8FA2C4"),
-            VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Hidden };
-        percentText = new TextBlock { Text = "0%", FontFamily = Font(false), FontSize = 12,
-            Foreground = Ink("#8FA2C4"), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Right };
-        StackPanel metrics = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
-        elapsedText.Margin = new Thickness(0,0,14,0);
-        metrics.Children.Add(elapsedText); metrics.Children.Add(percentText);
-        Grid.SetRow(stageText,1); Grid.SetRow(metrics,1); Grid.SetColumn(metrics,1);
-        footer.Children.Add(stageText); footer.Children.Add(metrics); Grid.SetRow(footer,1); scene.Children.Add(footer);
-        Border card = new Border { BorderBrush = new SolidColorBrush(Color.FromArgb(20,255,255,255)),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(square ? 0 : 16), Child = scene };
-        view.Child = card; Content = view;
+            CornerRadius = new CornerRadius(1.5), Background = Ink("#C8F8FF") };
+        track.Children.Add(fill);
+        Grid.SetRow(track,1); Grid.SetColumnSpan(track,3);
+        status.Children.Add(track);
+        scene.Children.Add(status);
+        view.Child = scene; Content = view;
         MouseLeftButtonDown += delegate(object sender, System.Windows.Input.MouseButtonEventArgs e) { try { DragMove(); } catch { } };
         timer = new DispatcherTimer(DispatcherPriority.Background,Dispatcher) { Interval = TimeSpan.FromMilliseconds(media == null ? 1000 : 100) };
         timer.Tick += OnTick; timer.Start();
@@ -610,8 +563,8 @@ internal sealed class DshVideoWindow : Window
         }
         double target = Math.Max(0,Math.Min(100,percent));
         percentText.Text = target.ToString("0",CultureInfo.InvariantCulture) + "%";
-        double width = 666 * target / 100;
-        if (!reduced && !staticPreview)
+        double width = TrackWidth * target / 100;
+        if (target < 100 && !reduced && !staticPreview)
             fill.BeginAnimation(FrameworkElement.WidthProperty,new DoubleAnimation(fill.ActualWidth,width,TimeSpan.FromMilliseconds(200)) {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.HoldEnd });
         else { fill.BeginAnimation(FrameworkElement.WidthProperty,null); fill.Width = width; }
@@ -620,7 +573,7 @@ internal sealed class DshVideoWindow : Window
     private void OnTick(object sender,EventArgs args) {
         if (released) return;
         int seconds = (int)elapsed.Elapsed.TotalSeconds;
-        if (elapsed.Elapsed.TotalSeconds > 5 && seconds != lastElapsedSecond) {
+        if (seconds >= 10 && seconds != lastElapsedSecond) {
             lastElapsedSecond = seconds;
             elapsedText.Visibility = Visibility.Visible;
             elapsedText.Text = "用时 " + (seconds / 60).ToString("00") + ":" + (seconds % 60).ToString("00");
@@ -652,7 +605,7 @@ internal sealed class DshVideoWindow : Window
     }
     internal void StopAndRelease() {
         if (released) return; released = true; timer.Stop(); timer.Tick -= OnTick;
-        loadingRotation.BeginAnimation(RotateTransform.AngleProperty,null);
+
         if (media != null) {
             media.MediaOpened -= OnOpened; media.MediaEnded -= OnEnded; media.MediaFailed -= OnFailed;
             try { media.Stop(); media.Close(); media.Source = null; } catch { }

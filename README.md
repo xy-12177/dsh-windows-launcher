@@ -8,15 +8,15 @@ A Windows desktop launcher for [DeepSeek Harness](https://www.npmjs.com/package/
 | --- | --- | --- |
 | **启动进度窗**（`launcher/`） | 桌面快捷方式 → 播放本地动画并无黑窗启动 `dsh web`，就绪后在 Edge 新窗口打开并置前 | 启动器进程（dsh 起来**之前**） |
 
-![启动进度窗截图](images/validation-video-preview.png)
+![晨海启航启动窗，正在等待服务就绪](images/validation-video-preview.png)
 
-启动进度窗使用修复抠图后的 20 秒角色动画（1280×720、30fps、约 10MB）：鲸鱼女仆操作悬浮键盘，画面展示 DSH 启动准备场景。动画静音循环播放，视频中的阶段属于演出画面；底部由 WPF 单独显示服务的真实启动阶段、用时和进度。原视频内的品牌名称及右侧循环状态文字已移除，由 WPF 绘制蓝紫渐变的 Segoe Script 艺术字与持续旋转的状态环，保留鲸鱼图形；状态环独立于视频时钟，不在视频重播时归零。底部真实进度条采用蓝（`#4D6BFE`）→紫（`#8B73F6`）→浅紫（`#C29BFF`）渐变。视频不额外浮动，窗口按系统 DPI 和可用屏幕空间缩放。
+「晨海启航」里，小鲸鱼坐在码头边眨眼，发梢随风轻动，海鸥从远处飞过。背景动画每 8 秒循环一次，头部轮廓保持固定。窗口按系统 DPI 和可用屏幕空间缩放。
+
+底部的阶段文字、百分比和进度条由启动器绘制。百分比对应启动步骤，等待服务就绪时停在 45%，视频重播不会重置进度。启动超过 10 秒时，百分比旁会显示已用时间。
 
 窗口运行在独立 STA 线程，主脚本等待服务时仍能继续播放；服务就绪并打开浏览器后立即关闭，不必等当前一轮动画结束。视频加载期间显示配套海报；视频缺失、损坏或无法解码时保留静态画面和真实状态，不阻止服务启动。
 
-即使 Windows 关闭了界面动画，所选视频和状态环仍会播放；系统设置只关闭启动窗自身的淡入、文字过渡和进度流光，不会将视频替换成静态海报。
-
-制作资源时，`tools/video/prepare-launcher-scene.py --input <修复源片> --output <中间片.mp4>` 清理烘焙文字（使用已有本地 OpenCV/NumPy 工具链），再用 Windows 自带编码器压缩：`powershell -File tools/video/Compress-Video.ps1 -Source <中间片.mp4> -Destination launcher/dsh-startup-loop.mp4 -Width 1280 -Height 720 -Bitrate 4000000`。海报取压缩后视频的第一帧；艺术字、转圈和底部进度均由 WPF 绘制，无须额外字体包或播放器依赖。
+关闭 Windows 界面动画后，背景视频仍会播放，阶段文字与进度条直接切换。运行时使用系统自带的 WPF 和媒体播放组件。[视频素材说明](tools/video/README.md)。
 
 冷启动默认最多等待 180 秒获取就绪地址，以容纳插件初始化较慢的情况；若期限内未收到地址，提示会说明服务可能仍在后台初始化。显式传入 `-WaitMs` 可覆盖等待时间。
 
@@ -75,10 +75,10 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File launcher\start-dsh.ps1 -Preview
 ```
 
-预览默认显示 12 秒。延长到 45 秒可观察至少两次循环：
+预览默认显示 12 秒。延长到 20 秒可观察两次循环：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File launcher\start-dsh.ps1 -Preview -PreviewSeconds 45
+powershell -NoProfile -ExecutionPolicy Bypass -File launcher\start-dsh.ps1 -Preview -PreviewSeconds 20
 ```
 
 旧参数 `-StaticMascot` 为兼容性保留，不改变当前视频显示行为。
@@ -91,7 +91,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-DshValidation.p
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-DshValidation.ps1 -Mode Lifecycle
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-DshValidation.ps1 -Mode PreviewIsolation
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-DshValidation.ps1 -Mode Flows
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-ContinuousSpinner.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-VideoProgress.ps1 -Mode Capture -Scale 1.5
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-InstallModes.ps1
 ```
 
@@ -99,17 +99,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-InstallModes.ps1
 
 | 元素 | 设置 |
 | --- | --- |
-| 窗口 | 760×479 DIP，Win11 系统圆角，Win10 直角回退 |
-| 背景 / 正文 / 辅助 | `#0A0F1E`–`#121C33` / `#F4F7FF` / `#8FA2C4` |
-| 艺术字 | Segoe Script Bold，32 DIP 基准，蓝紫渐变，按空间等比缩放 |
-| 真实状态 / 计时与百分比 | Microsoft YaHei UI 13 DIP / Segoe UI Variable 12 DIP |
-| 进度 | 3 DIP，`#4D6BFE` → `#8B73F6` → `#C29BFF` |
-| 视频 / 状态环 | 20 秒、30fps / 每 1.2 秒一圈；状态环独立于视频时钟 |
-| 其他动效 | 阶段文字 160ms、上移 2 DIP；进度 200ms ease-out；流光 1.8 秒。界面动效关闭时停用这些过渡 |
+| 窗口 | 760×464 DIP，Win11 系统圆角，Win10 直角回退 |
+| 动画 | 1520×928，30 fps，8 秒，静音 H.264 |
+| 阶段 / 用时 / 百分比 | Microsoft YaHei UI 15 DIP / Segoe UI 13 DIP / Segoe UI 16 DIP 半粗体 |
+| 进度 | 3 DIP 冰蓝色进度条，左右各留 42 DIP |
+| 过渡 | 阶段文字淡入并上移 2 DIP，进度条缓动 200 毫秒 |
 
-持续动效限制为 30fps；首帧后播放诊断改为每 500ms 采样，计时文字每秒更新一次。原生文字与圆环已在 100%/125%/150%/200% DPI 下抓图检查。
+用 `Capture` 可导出 WPF 窗口的首帧海报和状态文字，支持 `-Scale 1`、`1.25`、`1.5`、`2`。用 `VideoLoop` 可验证视频连续重播两次后进度保持不变，下一次状态更新仍能显示。
 
-2026-10-24 本机抽样（Windows PowerShell 5.1、200% DPI、8 逻辑处理器，25 秒播放，稳态采样约 20.9 秒）：
+以下是旧版键盘场景的历史数据。2026-10-24 本机抽样（Windows PowerShell 5.1、200% DPI、8 逻辑处理器，25 秒播放，稳态采样约 20.9 秒）：
 
 | 指标 | 实测 |
 | --- | --- |
@@ -119,6 +117,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-InstallModes.ps1
 | 峰值工作集 | 316.35 MiB |
 | 视频 / 海报 | 10,230,644 / 765,082 字节 |
 
-该版本**尚未达到**早先提出的稳态 CPU ≤1.5% 和窗口可见 ≤300ms 目标；这些数字不能用旧静态版或独立视频实验替代。首帧是根据媒体位置前进估计，不是光学测量。[本版验证记录](tests/validation-20261024.json)保留了完整抽样与转圈连续性结果。复测入口为 `tests/Measure-LauncherPresentation.ps1 -Case video`；冷启动基准必须使用隔离副本，防止改动正在使用的配置和 `.run`。
+旧版尚未达到稳态 CPU ≤1.5% 和窗口可见 ≤300ms 目标。首帧根据媒体位置前进估计。[旧版验证记录](tests/validation-20261024.json)保留了完整抽样与转圈连续性结果。复测入口为 `tests/Measure-LauncherPresentation.ps1 -Case video`，冷启动基准使用隔离副本，防止改动正在使用的配置和 `.run`。
 
 旧静态窗口的主题、原生异形边界及 loading dots 记录保留在 [`images/validation-report.md`](images/validation-report.md)，不代表当前视频窗口。
